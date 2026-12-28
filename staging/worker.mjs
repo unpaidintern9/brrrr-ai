@@ -1,5 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import {configuration,agentInstructions} from './config.mjs';
+import {configuration,agentInstructions,ownerToolAdapter} from './config.mjs';
 import {ROSTER_KEY,rosterGuidance,syncProgram} from './roster.mjs';
 const CONTAINER_IDLE_TIMEOUT_MS=60*60*1000;
 const MODEL='@cf/qwen/qwen3.8-27b';
@@ -7,6 +7,7 @@ const reply=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no
 export class Model extends WorkerEntrypoint {
  async fetch(req){
   const u=new URL(req.url);
+  if(u.pathname==='/mcp'&&req.method==='POST'&&this.env.OWNER_TOOLS)return this.env.OWNER_TOOLS.fetch(req);
   if(u.pathname==='/bia-members'&&req.method==='GET'){const object=await this.env.STATE.get(ROSTER_KEY);return object?new Response(object.body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}}):reply({error:'Member list unavailable'},404);}
   if(u.pathname==='/restore'&&req.method==='GET'){const pointer=await this.env.STATE.get('openclaw/latest.json');if(!pointer)return reply({error:'No backup'},404);const {key}=await pointer.json();const archive=await this.env.STATE.get(key);return archive?new Response(archive.body):reply({error:'Backup missing'},404);}
   if(u.pathname!='/v1/chat/completions'||req.method!=='POST')return reply({error:'Unknown model route'},404);
@@ -78,8 +79,8 @@ export class OpenClaw extends DurableObject {
   await this.start();
   let token=await this.ctx.storage.get('gatewayToken');
   if(!token){token=crypto.randomUUID()+crypto.randomUUID();await this.ctx.storage.put('gatewayToken',token);}
-  const config=configuration(token);
-  const script=`const fs=require('node:fs');fs.mkdirSync('/root/.openclaw/workspace',{recursive:true});fs.writeFileSync('/root/.openclaw/openclaw.json',${JSON.stringify(JSON.stringify(config))},{mode:0o600});fs.writeFileSync('/root/.openclaw/workspace/AGENTS.md',${JSON.stringify(agentInstructions+"\n"+rosterGuidance+"\n")});`;
+  const config=configuration(token,!!this.env.OWNER_TOOLS);
+  const script=`const fs=require('node:fs');fs.mkdirSync('/root/.openclaw/workspace',{recursive:true});${this.env.OWNER_TOOLS?"fs.writeFileSync('/root/.openclaw/brrrr-mcp.mjs',"+JSON.stringify(ownerToolAdapter)+",{mode:0o600});":""}fs.writeFileSync('/root/.openclaw/openclaw.json',${JSON.stringify(JSON.stringify(config))},{mode:0o600});fs.writeFileSync('/root/.openclaw/workspace/AGENTS.md',${JSON.stringify(agentInstructions+"\n"+rosterGuidance+"\n")});`;
   const written=await this.run(['node','-e',script]);
   if(written.code)throw Error('Configuration write failed');
   const checked=await this.run(['openclaw','config','validate','--json']);

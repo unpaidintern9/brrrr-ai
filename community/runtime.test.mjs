@@ -16,7 +16,7 @@ test('signed member entry point, durable reports, isolation, publication and res
   const pub={...await exportJWK(publicKey),kid:'fixture',alg:'RS256'};
   const sign=sub=>new SignJWT({email:sub+'@example.org'}).setProtectedHeader({alg:'RS256',kid:'fixture'}).setIssuedAt().setSubject(sub).setIssuer(issuer).setAudience('local').setExpirationTime('10m').sign(privateKey);
   await mkdir(tmp+'/data');await copyFile('dist/worker.mjs',tmp+'/worker.mjs');
-  await writeFile(tmp+'/edge.js','export default {fetch(r,e){return e.APP.fetch(new Request("https://community.test"+new URL(r.url).pathname,r))}}');
+  await writeFile(tmp+'/edge.js','export default {fetch(r,e){if(new URL(r.url).pathname==="/fixture-owner-binding")return e.OWNER.fetch(new Request("https://private/mcp",r));return e.APP.fetch(new Request("https://community.test"+new URL(r.url).pathname,r))}}');
   // Only the configured official host may return a research fixture.
   await writeFile(tmp+'/jwks.js',`export default {fetch(request){
     const url=new URL(request.url);
@@ -29,7 +29,7 @@ test('signed member entry point, durable reports, isolation, publication and res
   const extras=process.env.BRRRR_SIDECARS==='1';
   const privateServices=extras?'(name="search",external=(address="127.0.0.1:18483",http=())),(name="rank",external=(address="127.0.0.1:18484",http=())),':'';
   const serviceBindings=extras?'(name="SEARCH",service="search"),(name="RANKER",service="rank"),':'';
-  await writeFile(tmp+'/test.capnp','using Workerd = import "/workerd/workerd.capnp"; const config :Workerd.Config = (services=['+privateServices+'(name="edge",worker='+module('edge.js')+',bindings=[(name="APP",service="app")])),(name="certs",worker='+module('jwks.js')+')),(name="disk",disk=(path="data",writable=true)),(name="app",worker='+module('worker.mjs')+',globalOutbound="certs",durableObjectStorage=(localDisk="disk"),durableObjectNamespaces=[(className="Workspace",uniqueKey="testws",enableSql=true),(className="ProviderLimiter",uniqueKey="testprovider",enableSql=true)],bindings=['+serviceBindings+'(name="HOST",text="community.test"),(name="AUD",text="local"),(name="ISSUER",text="'+issuer+'"),(name="STAFF_SUBJECTS",text="staff"),(name="WORKSPACES",durableObjectNamespace="Workspace"),(name="PROVIDERS",durableObjectNamespace="ProviderLimiter")]))],sockets=[(name="http",address="127.0.0.1:'+port+'",http=(),service="edge")]);');
+  await writeFile(tmp+'/test.capnp','using Workerd = import "/workerd/workerd.capnp"; const config :Workerd.Config = (services=['+privateServices+'(name="edge",worker='+module('edge.js')+',bindings=[(name="APP",service="app"),(name="OWNER",service=(name="app",entrypoint="OwnerProjectTools"))])),(name="certs",worker='+module('jwks.js')+')),(name="disk",disk=(path="data",writable=true)),(name="app",worker='+module('worker.mjs')+',globalOutbound="certs",durableObjectStorage=(localDisk="disk"),durableObjectNamespaces=[(className="Workspace",uniqueKey="testws",enableSql=true),(className="ProviderLimiter",uniqueKey="testprovider",enableSql=true)],bindings=['+serviceBindings+'(name="HOST",text="community.test"),(name="AUD",text="local"),(name="ISSUER",text="'+issuer+'"),(name="STAFF_SUBJECTS",text="staff"),(name="WORKSPACES",durableObjectNamespace="Workspace"),(name="PROVIDERS",durableObjectNamespace="ProviderLimiter")]))],sockets=[(name="http",address="127.0.0.1:'+port+'",http=(),service="edge")]);');
   const binary=(await import('workerd')).default.default;
   let proc,log='';
   async function start(){
@@ -83,6 +83,14 @@ test('signed member entry point, durable reports, isolation, publication and res
     }
     const tools=await(await post('mcp',{jsonrpc:'2.0',id:1,method:'tools/list'})).json();
     assert.ok(tools.result.tools.some(x=>x.name==='deal'));
+    const viaOwner=(method,params)=>post('fixture-owner-binding',{jsonrpc:'2.0',id:7,method,params},'');
+    const nativeTools=await(await viaOwner('tools/list')).json();
+    assert.equal(nativeTools.result.tools.length,12);
+    const nativeWrite=await(await viaOwner('tools/call',{name:'lead',arguments:{project:'owner-project',requestId:'l1',text:'Synthetic owner observation',source:'QA'}})).json();
+    assert.equal(nativeWrite.result.isError,false);
+    const ownerProjects=await(await viaOwner('tools/call',{name:'portfolio',arguments:{}})).json();
+    assert.deepEqual(JSON.parse(ownerProjects.result.content[0].text).map(x=>x.project),['owner-project']);
+    assert.deepEqual((await(await post('portfolio',{})).json()).map(x=>x.project),['house']);
     const req={project:'house',requestId:'workflow',prompt:'List my projects'};
     const workflow=await(await post('assistant',req)).json();assert.equal(workflow.results[0].output[0].project,'house');
     const streamRun=await(await post('assistant/stream',req)).text();assert.match(streamRun,/event: result/);

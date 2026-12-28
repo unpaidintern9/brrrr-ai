@@ -5,7 +5,7 @@ const bundle=await build({entryPoints:['worker.mjs'],bundle:true,write:false,for
  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'runtime',namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export class DurableObject{constructor(ctx){this.ctx=ctx}};export class WorkerEntrypoint{};'}));
 }}]});
-const {OpenClaw}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+const {OpenClaw,Model}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 test('gateway readiness overlaps roster refresh and waits for both',async()=>{
  const log=[];let finish;
  const instance={start:async()=>log.push('start'),ctx:{container:{interceptOutboundHttp:async()=>log.push('intercept')},exports:{Model:()=>({})}},syncRoster:()=>new Promise(r=>{finish=r;log.push('sync')}),readyGateway:async()=>log.push('gateway')};
@@ -25,4 +25,15 @@ test('a reconstructed object rearms the container timeout before accepting reque
  ctx.container.running=false;
  new OpenClaw(ctx,{});
  assert.equal(gates.length,1);
+});
+
+test('the owner model proxy delegates MCP exclusively to its configured private binding',async()=>{
+ const req=new Request('http://brrrr-model.internal/mcp',{method:'POST',body:'{}'});
+ const unavailable=await Model.prototype.fetch.call({env:{}},req);
+ assert.equal(unavailable.status,404);
+ const response=await Model.prototype.fetch.call({env:{OWNER_TOOLS:{fetch:async forwarded=>{
+   assert.equal(forwarded,req);
+   return Response.json({fixture:true});
+ }}}},req);
+ assert.deepEqual(await response.json(),{fixture:true});
 });

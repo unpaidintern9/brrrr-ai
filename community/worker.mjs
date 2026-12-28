@@ -1,13 +1,16 @@
-import {DurableObject} from 'cloudflare:workers';
+import {DurableObject,WorkerEntrypoint} from 'cloudflare:workers';
 import {WorkspaceStore,ApiError} from './store.mjs';
 import {researchQuery,retrieve} from './research.mjs';
-import {gateway,json,failure} from './api.mjs';
+import {gateway,json,failure,ownerProjectMcp} from './api.mjs';
 const serve=gateway();
 export default { async fetch(request,env,ctx) {
   const started=Date.now(),response=await serve(request,env,ctx);
   console.log(JSON.stringify({operation:'community.request',status:response.status,elapsedMs:Date.now()-started}));
   return response;
 }};
+export class OwnerProjectTools extends WorkerEntrypoint {
+  fetch(request){return ownerProjectMcp(request,this.env);}
+}
 export class Workspace extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.store=new WorkspaceStore(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
   async fetch(request) {
