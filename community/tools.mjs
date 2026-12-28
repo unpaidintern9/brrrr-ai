@@ -58,7 +58,18 @@ export async function assistant(body,ai,run,journal,onProgress=()=>{}){
  let plan=prior?.plan??simplePlan(prompt),usage=null;onProgress({phase:plan?'routing':'planning'});
  if(!plan){
    if(!ai)throw new ApiError(503,'Model unavailable.');
-   const instructions='Choose one to four tools to complete the request in order. Return JSON {"steps":[{"tool":"name","args":{}}]} or {"question":"missing inputs?"}. Use exact user facts only. Never supply a default amount. Server sets project and requestId. Put calculator inputs in args.input. For lead copy observation verbatim and use source Member request. Never publish documents. Tools: '+JSON.stringify(catalog.map(({name,description,inputSchema})=>({name,description,inputSchema})));
+   const instructions=`Choose up to four actions in order. Reply only with {"steps":[{"tool":"name","args":{}}]} or {"question":"required missing fact?"}. Project and workflow IDs are already selected. Never ask for them. Use only explicit user facts. For bids for a named trade, that trade is the required scope item. Save calculated work automatically before reporting.
+Available arguments:
+portfolio, history, report: {}
+research: {provider:hud,zip} or {provider:census,address} or {provider:fema,lat,lon} or {provider:zoning|permits,bbl} or {provider:websearch,query} or {provider:page,title}
+knowledge: {query}
+lead: {text:exact observed text}
+quotes: {input:{scope:[item],bids:[{contractor,lines:[{item,amount}]}]}}
+invoice: {input:{lines:[{quantity,unitPrice}],tax,statedTotal}}
+rehab: {input:{lines:[{task,material,unit,quantity,wastePct,packSize,packPrice}]}}
+deal: {input:{purchasePrice,rehabCost,closingHoldingCost,arv,ltvPct,refinanceFees,annualInterestPct,termYears,monthlyRent,vacancyPct,monthlyOperatingExpenses,monthlyReserves}}
+visits: {input:{stops:[name],minutes:[[number]],source}}
+Use JSON strings for text and numbers for amounts. Separate each source lookup. Do not invent missing financial values.`;
    const result=await ai.run('@cf/qwen/qwen3.8-27b',{messages:[{role:'system',content:instructions},{role:'user',content:prompt}],temperature:0,max_completion_tokens:850,chat_template_kwargs:{enable_thinking:false}});
    usage=result.usage??null;
    const raw=result.response??result.choices?.[0]?.message?.content;
