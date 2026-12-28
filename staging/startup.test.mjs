@@ -98,3 +98,18 @@ test('an interrupted restore fails closed and can retry from the durable archive
  assert.equal(container.running,true);assert.equal(data.has('ownerBootInProgress'),false);
  await OpenClaw.prototype.ensureStarted.call(instance);assert.equal(attempts,2);
 });
+
+test('an R2-only restore adopts the archived gateway identity before configuration',async()=>{
+ const data=new Map(),saved='synthetic-gateway-identity';
+ const ctx={storage:{get:k=>data.get(k),put:(k,v)=>data.set(k,v)}};
+ const instance={ctx,env:{},report:async()=>{},run:async argv=>{
+  if(argv[2]?.includes('process.stdout.write(auth.token)'))return {code:0,stdout:saved};
+  if(argv[0]==='node'){assert.equal(data.get('gatewayToken'),saved);return {code:0,stdout:'unchanged'};}
+  return {code:0};
+ }};
+ await OpenClaw.prototype.configureRunning.call(instance,true);
+ assert.equal(data.get('gatewayToken'),saved);
+ data.clear();instance.run=async()=>({code:1,stdout:''});
+ await assert.rejects(OpenClaw.prototype.configureRunning.call(instance,true),/incomplete/);
+ assert.equal(data.has('gatewayToken'),false);
+});

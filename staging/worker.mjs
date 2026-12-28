@@ -133,7 +133,7 @@ export class OpenClaw extends DurableObject {
   await this.ctx.storage.put('restoredThrough',restoredThrough);
   await this.ctx.storage.put('journalBoot',crypto.randomUUID());
   await this.ctx.storage.delete('gatewayPid');
-  await this.configureRunning();
+  await this.configureRunning(!!pointer);
   await this.ctx.storage.setAlarm(Date.now()+10*60*1000);
  }
  async run(argv,options={}){
@@ -151,8 +151,15 @@ export class OpenClaw extends DurableObject {
  async alarm(){if(!this.ctx.container.running)return; if(this.active){await this.ctx.storage.setAlarm(Date.now()+600000);return;} try{if(await this.ctx.storage.get('gatewayToken'))await this.checkpoint(true);else await this.ctx.container.destroy();}catch(e){await this.report('backup-failed',{error:String(e)});await this.ctx.storage.setAlarm(Date.now()+60000);}}
  async recordModel(value){await this.ctx.storage.put('modelStatus',value);}
  async configure(){await this.start();return this.configureRunning();}
- async configureRunning(){
+ async configureRunning(restored=false){
   let token=await this.ctx.storage.get('gatewayToken');
+  if(!token&&restored){
+   // An R2-only recovery must retain the verified archive's gateway identity.
+   const saved=await this.run(['node','-e',`const fs=require('node:fs');const auth=JSON.parse(fs.readFileSync('/root/.openclaw/openclaw.json','utf8')).gateway?.auth;if(auth?.mode!=='token'||typeof auth.token!=='string'||!auth.token.trim()||auth.token.length>4096)process.exit(1);process.stdout.write(auth.token);`]);
+   if(saved.code||!saved.stdout)throw Error('Restored gateway configuration is incomplete');
+   token=saved.stdout;
+   await this.ctx.storage.put('gatewayToken',token);
+  }
   if(!token){token=crypto.randomUUID()+crypto.randomUUID();await this.ctx.storage.put('gatewayToken',token);}
   const config=configuration(token,!!this.env.OWNER_TOOLS);
   const encoded=JSON.stringify(config);
