@@ -95,5 +95,13 @@ test('signed member entry point, durable reports, isolation, publication and res
     const stream=await post('reports/stream',job);assert.match(await stream.text(),/complete/);
     assert.equal((await(await post('reports/status',job)).json()).result.entries.length,1);
     assert.equal((await post('reports/status',job,'two')).status,404);
+    // Concurrent requests from the same member must share the daily allowance.
+    let statuses=[];
+    for(let batch=0;batch<9&&!statuses.includes(429);batch++){
+      statuses=(await Promise.all(Array.from({length:8},()=>post('assistant',req,'quota-test')))).map(r=>r.status);
+      assert.ok(statuses.every(status=>status===200||status===429));
+    }
+    assert.ok(statuses.includes(429));
+    assert.equal((await post('assistant',req,'fresh-member')).status,200);
   }finally{await stop();await rm(tmp,{recursive:true,force:true});}
 });
