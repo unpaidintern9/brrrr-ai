@@ -34,6 +34,7 @@ export class Workspace extends DurableObject {
         case '/portfolio':return json(store.portfolio());
         case '/files-list':return json(store.files(body.before));
         case '/document':return json(store.document(body));
+        case '/context':return json(store.passageContext(body.doc,body.fragment));
         case '/search':return json(store.hybrid(body.query,body.vector));
         case '/missing':return json(store.missing(body.doc));
         case '/index':store.index(body.doc,body.entries);return json({});

@@ -21,7 +21,7 @@ export function dashboard(){
   for(;;){const {done,value}=await reader.read();if(done)throw Error('Workflow interrupted. Retry to resume.');buffer+=value;
    let end;while((end=buffer.indexOf('\\n\\n'))>=0){const record=buffer.slice(0,end);buffer=buffer.slice(end+2);
     const [event,data]=record.split('\\n');const value=JSON.parse(data.slice(6));if(event==='event: result')return value;if(event==='event: error')throw Error(value.error);
-    output.textContent=value.phase==='tool_complete'?JSON.stringify(value.output,null,2):value.tool?'Running '+value.tool+' ('+value.step+'/'+value.total+')':value.phase;}
+    output.textContent=value.phase==='plan_ready'?'Workflow: '+value.tools.join(' → ')+' · '+value.completed+' of '+value.total+' saved':value.phase==='tool_complete'?JSON.stringify(value.output,null,2):value.tool?'Running '+value.tool+' ('+value.step+'/'+value.total+')':value.phase;}
   }
  }
  for(const form of document.forms){form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;

@@ -15,12 +15,15 @@ export const catalog=[
  calculation('quotes','Compare contractor bids against required scope and flag omissions.',obj({scope:array(str),bids:array(obj({contractor:str,lines:array(obj({item:str,amount:num}))}))})),
  calculation('invoice','Reconcile receipt lines and tax against the stated total.',obj({lines:array(obj({quantity:num,unitPrice:num})),tax:num,statedTotal:num})),
  calculation('visits','Order property visits using a supplied travel time matrix.',obj({stops:array(str),minutes:array(array(num)),source:str})),
- tool('research','research','Fetch one official source. hud takes zip, census takes address, fema takes lat and lon, zoning and permits take NYC bbl. websearch takes query; page extracts a named Wikipedia title.',{provider:{enum:['hud','census','fema','zoning','permits','websearch','page']},title:str,query:str,zip:str,address:str,lat:num,lon:num,bbl:str,...scope},['provider']),
+ tool('research','research','Fetch one official source. hud takes zip, census takes address, fema takes lat and lon, zoning and permits take NYC bbl. federalregister searches notices and library searches historical maps by query; websearch takes query; page extracts a named Wikipedia title.',{provider:{enum:['hud','census','fema','zoning','permits','websearch','page','library','federalregister']},title:str,query:str,zip:str,address:str,lat:num,lon:num,bbl:str,...scope},['provider']),
  tool('lead','leads','Save an observed lead with its source.',{text:str,source:str,...scope}),
  tool('history','history','Read a project history.',{project:str}),
  tool('portfolio','portfolio','List the signed member’s projects.',{}),
  tool('report','reports','Queue a report of the selected project.',scope),
  tool('report_status','reports/status','Read queued report status and completed output.',{requestId:str}),
+ tool('discovery','discovery','Search available general web indexes and return source links.',{query:str}),
+ tool('private_files','files/list','List the current workspace’s stored originals.',{}),
+ tool('knowledge_context','knowledge/context','Read the cited passage and its neighbors in the authorized scope.',{scope:{enum:['private','academy']},doc:str,fragment:{type:'integer',minimum:1}}),
  tool('knowledge','search','Search private and approved Academy passages with citations.',{query:str})
 ];
 const byName=new Map(catalog.map(t=>[t.name,t]));
@@ -60,9 +63,10 @@ export async function assistant(body,ai,run,journal,onProgress=()=>{}){
    if(!ai)throw new ApiError(503,'Model unavailable.');
    const instructions=`Choose up to four actions in order. Reply only with {"steps":[{"tool":"name","args":{}}]} or {"question":"required missing fact?"}. Project and workflow IDs are already selected. Never ask for them. Use only explicit user facts. For bids for a named trade, that trade is the required scope item. Save calculated work automatically before reporting.
 Available arguments:
-portfolio, history, report: {}
-research: {provider:hud,zip} or {provider:census,address} or {provider:fema,lat,lon} or {provider:zoning|permits,bbl} or {provider:websearch,query} or {provider:page,title}
-knowledge: {query}
+portfolio, history, report, private_files: {}
+research: {provider:hud,zip} or {provider:census,address} or {provider:fema,lat,lon} or {provider:zoning|permits,bbl} or {provider:websearch|library|federalregister,query} or {provider:page,title}
+knowledge, discovery: {query}
+knowledge_context: {scope:private|academy,doc,fragment} for a supplied citation
 lead: {text:exact observed text}
 quotes: {input:{scope:[item],bids:[{contractor,lines:[{item,amount}]}]}}
 invoice: {input:{lines:[{quantity,unitPrice}],tax,statedTotal}}
@@ -96,6 +100,7 @@ Use JSON strings for text and numbers for amounts. Separate each source lookup. 
    return {entry,scoped};
  });
  const results=saved?.results??[];
+ onProgress({phase:'plan_ready',tools:steps.map(step=>step.entry.name),completed:results.length,total:steps.length});
  for(let i=results.length;i<steps.length;i++){
    const {entry,scoped}=steps[i];onProgress({phase:'running',tool:entry.name,step:i+1,total:steps.length});
    const start=Date.now();let r;

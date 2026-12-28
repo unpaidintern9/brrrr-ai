@@ -21,6 +21,14 @@ function records(data) {
 const attributes = data => records(data.features).map(row => row.attributes);
 export function researchQuery(input) {
   switch (input.provider) {
+    case 'federalregister':
+      return query('https://www.federalregister.gov/api/v1/documents.json',{'conditions[term]':required(input.query,/^[^\r\n]{1,180}$/),per_page:3,order:'relevance'},
+        'Federal Register','Federal notices and rulemaking discovery. Confirm current applicability with the issuing agency and the official publication.',
+        data=>records(data.results).map(item=>({title:item.title,source:item.html_url,published:item.publication_date,documentNumber:item.document_number,type:item.type})));
+    case 'library':
+      return query('https://www.loc.gov/maps/',{fo:'json',q:required(input.query,/^[^\r\n]{1,180}$/),c:3,at:'results'},
+        'Library of Congress Geography and Map Division','Historical map discovery. Check the item date and rights statement. Historical maps do not establish current boundaries or zoning.',
+        data=>records(data.results).map(item=>({title:item.title,source:item.url,date:item.date??null})));
     case 'websearch':
       return query('https://en.wikipedia.org/w/api.php',{action:'query',format:'json',list:'search',srsearch:required(input.query,/^[^\r\n]{1,180}$/),srnamespace:0,srlimit:5,srprop:'timestamp'},'Wikipedia contributors','Discovery results from Wikipedia. Verify the cited revision and any underlying property claim.',data=>records(data.query.search).map(x=>({title:x.title,source:'https://en.wikipedia.org/?curid='+x.pageid,updated:x.timestamp})));
     case 'page':

@@ -114,6 +114,12 @@ function workspaceDispatcher(env,actor,read,signal,ws){
       return json(await addDocument(env.WORKSPACES.getByName('academy:published'),body,env.AI),201);
     }
     if(path==='documents')return json(await addDocument(ws,body,env.AI),201);
+    if(path==='knowledge/context'){
+      if(!['academy','private'].includes(body.scope))throw new ToolInputError('Select a private or Academy citation.');
+      const destination=body.scope==='academy'?env.WORKSPACES.getByName('academy:published'):ws;
+      const evidence=await call(destination,'context',{doc:body.doc,fragment:body.fragment});
+      return json({evidence:evidence.map(row=>({...row,scope:body.scope}))});
+    }
     if(path==='search'||path==='ask'){
       const query=label(body.query,500);
       const vector=env.AI?(await embeddings(env.AI,[query]).catch(()=>[]))[0]:undefined;

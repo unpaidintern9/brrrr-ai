@@ -76,6 +76,10 @@ test('signed member entry point, durable reports, isolation, publication and res
     assert.equal((await(await post('search',{query:'plank'})).json()).evidence.length,1);
     assert.equal((await post('academy/publish',{...doc,authorizedForAcademy:true},'staff')).status,201);
     assert.equal((await(await post('search',{query:'plank'},'two')).json()).evidence[0].scope,'academy');
+    const citation={scope:'private',doc:'d',fragment:1};
+    assert.equal((await post('knowledge/context',citation,'two')).status,404);
+    assert.equal((await(await post('knowledge/context',citation)).json()).evidence[0].source,'Member upload');
+    assert.equal((await(await post('knowledge/context',{...citation,scope:'academy'},'two')).json()).evidence[0].scope,'academy');
     if(extras){
       const ranked=await(await post('search',{query:'plank'})).json();assert.equal(ranked.evidence.length,2);
       const discovery=await post('discovery',{query:'housing construction costs'});assert.equal(discovery.status,200);
@@ -85,7 +89,7 @@ test('signed member entry point, durable reports, isolation, publication and res
     assert.ok(tools.result.tools.some(x=>x.name==='deal'));
     const viaOwner=(method,params)=>post('fixture-owner-binding',{jsonrpc:'2.0',id:7,method,params},'');
     const nativeTools=await(await viaOwner('tools/list')).json();
-    assert.equal(nativeTools.result.tools.length,12);
+    assert.equal(nativeTools.result.tools.length,15);
     const nativeWrite=await(await viaOwner('tools/call',{name:'lead',arguments:{project:'owner-project',requestId:'l1',text:'Synthetic owner observation',source:'QA'}})).json();
     assert.equal(nativeWrite.result.isError,false);
     const ownerProjects=await(await viaOwner('tools/call',{name:'portfolio',arguments:{}})).json();

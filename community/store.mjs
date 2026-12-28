@@ -140,6 +140,13 @@ export class WorkspaceStore {
       }
     });
   }
+  passageContext(doc,fragment){
+    if(!Number.isSafeInteger(fragment)||fragment<1)throw new ToolInputError('Select a cited passage.');
+    const key=id(doc);
+    if(!this.rows('SELECT 1 FROM passages WHERE doc=? AND fragment=?',key,fragment).length)throw new ApiError(404,'Passage unavailable.');
+    return this.rows('SELECT d.title,d.source,d.created AS indexedAt,p.doc,p.fragment,p.body AS excerpt FROM passages p JOIN documents d ON d.doc=p.doc WHERE p.doc=? AND p.fragment BETWEEN ? AND ? ORDER BY p.fragment',key,fragment-1,fragment+1)
+      .map(row=>({...row,retrievedAt:utc(),limitation:'Submitted passage with neighboring context. Verify source and effective date.'}));
+  }
   hybrid(query,vector){
     const lexical=this.search(query);
     if(!Array.isArray(vector)||vector.length!==384)return lexical;
