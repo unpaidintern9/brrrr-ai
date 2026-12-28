@@ -11,6 +11,13 @@ await recall();const canvas=document.createElement('canvas');canvas.width=160;ca
 };document.querySelector('#recall').onclick=recall;</script></html>`;
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
+ if(url.pathname==='/project-tools'&&req.method==='POST'){
+  const gate=await app.fetch(new Request(new URL('/',url),{headers:req.headers}),env,ctx);
+  if(gate.status!==200)return gate;
+  if(req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')?.split(';')[0]!=='application/json')return new Response(null,{status:403});
+  if(!env.OWNER_TOOLS)return new Response(null,{status:503});
+  return env.OWNER_TOOLS.fetch(new Request('https://owner-projects.internal/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:req.body}));
+ }
  if(url.pathname==='/verify'&&req.method==='GET'){
   const gate=await app.fetch(new Request(new URL('/',url),req),env,ctx);
   if(gate.status!==200)return gate;

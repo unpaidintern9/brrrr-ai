@@ -23,10 +23,37 @@ export class Model extends WorkerEntrypoint {
   return reply(out?.result??out);
  }
 }
+// Recent text allows an acknowledged turn to survive loss of the container before its R2 checkpoint.
+export class OwnerConversationJournal {
+ constructor(sql){
+  this.sql=sql;
+  sql.exec('CREATE TABLE IF NOT EXISTS owner_turns(seq INTEGER PRIMARY KEY,session TEXT NOT NULL,boot TEXT NOT NULL,prompt TEXT NOT NULL,answer TEXT NOT NULL)');
+  sql.exec('CREATE INDEX IF NOT EXISTS owner_turns_session ON owner_turns(session,seq)');
+ }
+ recover(session,boot){
+  const rows=this.sql.exec('SELECT boot,prompt,answer FROM owner_turns WHERE session=? ORDER BY seq DESC LIMIT 12',session).toArray();
+  if(!rows.length||rows[0].boot===boot)return [];
+  const pairs=[];let available=16000;
+  for(const row of rows){
+   const length=row.prompt.length+row.answer.length;
+   if(length>available&&pairs.length)break;
+   const prompt=row.prompt.slice(0,6000);
+   pairs.unshift([{role:'user',content:prompt},{role:'assistant',content:row.answer.slice(0,available-prompt.length)}]);
+   available-=Math.min(length,available);
+  }
+  return pairs.flat();
+ }
+ record(session,boot,content,answer){
+  const prompt=typeof content==='string'?content:content.filter(x=>x.type==='text').map(x=>x.text).join(' ');
+  this.sql.exec('INSERT INTO owner_turns(session,boot,prompt,answer) VALUES(?,?,?,?)',session,boot,prompt.slice(0,6000),answer.slice(0,14000));
+  this.sql.exec('DELETE FROM owner_turns WHERE session=? AND seq NOT IN (SELECT seq FROM owner_turns WHERE session=? ORDER BY seq DESC LIMIT 12)',session,session);
+ }
+}
 export class OpenClaw extends DurableObject {
  constructor(ctx,env){
   super(ctx,env);
   this.busy=null;
+  this.journal=new OwnerConversationJournal(ctx.storage.sql);
   this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS setup_status (id INTEGER PRIMARY KEY, phase TEXT, detail TEXT)');
   // Cloudflare resets the inactivity timeout when the Durable Object is reconstructed.
   if(ctx.container?.running)ctx.blockConcurrencyWhile(()=>ctx.container.setInactivityTimeout(CONTAINER_IDLE_TIMEOUT_MS));
@@ -57,6 +84,7 @@ export class OpenClaw extends DurableObject {
    const r=await this.run(['node','-e',"const fs=require('node:fs'),cp=require('node:child_process');fetch('http://brrrr-model.internal/restore',{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('Backup fetch '+r.status);fs.writeFileSync('/tmp/brrrr-restore.tgz',Buffer.from(await r.arrayBuffer()));cp.execFileSync('tar',['-tzf','/tmp/brrrr-restore.tgz']);fs.rmSync('/root/.openclaw',{recursive:true,force:true});cp.execFileSync('tar',['-xzf','/tmp/brrrr-restore.tgz','-C','/root']);fs.unlinkSync('/tmp/brrrr-restore.tgz')}).catch(e=>{console.error(e.message);process.exitCode=1})"]);
    if(r.code)throw Error('Workspace restore failed');
   }
+  await this.ctx.storage.put('journalBoot',crypto.randomUUID());
   await this.ctx.storage.delete('gatewayPid');
   await this.configure();
   await this.ctx.storage.setAlarm(Date.now()+10*60*1000);
@@ -160,10 +188,20 @@ export class OpenClaw extends DurableObject {
    await this.launch();
    console.log(JSON.stringify({operation:'gateway.ready',cold,elapsedMs:Date.now()-began}));
    const input=await req.json();
+   const boot=await this.ctx.storage.get('journalBoot')??'existing-container';
+   const recovered=this.journal.recover(input.session,boot);
    await this.ctx.storage.put('lastChatStatus',{status:'started',at:new Date().toISOString()});
    const token=await this.ctx.storage.get('gatewayToken');
-   const response=await this.ctx.container.getTcpPort(18789).fetch('http://container/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({model:'openclaw/default',user:'conv:'+input.session,messages:[{role:'system',content:rosterGuidance+'\n'+(input.mode==='review'?'Review the assumptions and uncertainties carefully.':'Answer concisely unless the task needs more detail.')},...input.messages],stream:false})});
-   const body=await response.text();await this.ctx.storage.put('lastChatStatus',{status:response.status,at:new Date().toISOString()});
+   const response=await this.ctx.container.getTcpPort(18789).fetch('http://container/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({model:'openclaw/default',user:'conv:'+input.session,messages:[{role:'system',content:rosterGuidance+'\n'+(input.mode==='review'?'Review the assumptions and uncertainties carefully.':'Answer concisely unless the task needs more detail.')},...recovered,...input.messages],stream:false})});
+   const body=await response.text();
+   if(response.ok){
+    const parsed=JSON.parse(body),out=parsed.result??parsed;
+    const answer=out.choices?.[0]?.message?.content??out.response;
+    if(typeof answer==='string'&&answer.trim()){
+     this.ctx.storage.transactionSync(()=>this.journal.record(input.session,boot,input.messages.at(-1).content,answer));
+    }
+   }
+   await this.ctx.storage.put('lastChatStatus',{status:response.status,at:new Date().toISOString()});
    return new Response(body,{status:response.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
   }finally{this.active=false;await this.ctx.storage.setAlarm(Date.now()+10*60*1000);}
  }
