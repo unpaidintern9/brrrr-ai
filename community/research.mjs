@@ -52,19 +52,23 @@ export function researchQuery(input) {
     default: throw new ToolInputError('Unknown research provider.');
   }
 }
-export async function retrieve(spec, fetcher=fetch) {
-  const response=await fetcher(spec.source,{redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'application/json','User-Agent':'BRRRR-Academy/2.0 (https://brrrr-community-stage.gilmer-research-dev.workers.dev)'}});
-  if(!response.ok||!response.body) throw Object.assign(new Error('Public source unavailable.'),{retryAfter:response.headers.get('Retry-After'),status:response.status});
-  const reader=response.body.getReader(), decoder=new TextDecoder();
-  let raw='', size=0;
-  for(;;) {
-    const {done,value}=await reader.read(); if(done)break;
-    size+=value.byteLength;
-    if(size>262144){await reader.cancel();throw new Error('Provider response too large.');}
-    raw+=decoder.decode(value,{stream:true});
-  }
-  const data=JSON.parse(raw+decoder.decode());
-  if(data?.error || data?.exceededTransferLimit) throw new Error('Provider returned incomplete data.');
-  const facts=spec.select(data);
-  return {facts,source:spec.source,publisher:spec.publisher,retrievedAt:new Date().toISOString(),limitation:spec.limitation};
+export async function retrieve(spec, fetcher=(url, options)=>globalThis.fetch(url, options)) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),12000);
+  try {
+    const response=await fetcher(spec.source,{redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'BRRRR-Academy/2.0 (https://brrrr-community-stage.gilmer-research-dev.workers.dev)'}});
+    if(!response.ok||!response.body) throw Object.assign(new Error('Public source unavailable.'),{retryAfter:response.headers.get('Retry-After'),status:response.status});
+    const reader=response.body.getReader(), decoder=new TextDecoder();
+    let raw='', size=0;
+    for(;;) {
+      const {done,value}=await reader.read(); if(done)break;
+      size+=value.byteLength;
+      if(size>262144){await reader.cancel();throw new Error('Provider response too large.');}
+      raw+=decoder.decode(value,{stream:true});
+    }
+    const data=JSON.parse(raw+decoder.decode());
+    if(data?.error || data?.exceededTransferLimit) throw new Error('Provider returned incomplete data.');
+    const facts=spec.select(data);
+    return {facts,source:spec.source,publisher:spec.publisher,retrievedAt:new Date().toISOString(),limitation:spec.limitation};
+  } finally { clearTimeout(timer); }
 }

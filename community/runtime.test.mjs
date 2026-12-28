@@ -17,7 +17,14 @@ test('signed member entry point, durable reports, isolation, publication and res
   const sign=sub=>new SignJWT({email:sub+'@example.org'}).setProtectedHeader({alg:'RS256',kid:'fixture'}).setIssuedAt().setSubject(sub).setIssuer(issuer).setAudience('local').setExpirationTime('10m').sign(privateKey);
   await mkdir(tmp+'/data');await copyFile('dist/worker.mjs',tmp+'/worker.mjs');
   await writeFile(tmp+'/edge.js','export default {fetch(r,e){return e.APP.fetch(new Request("https://community.test"+new URL(r.url).pathname,r))}}');
-  await writeFile(tmp+'/jwks.js','export default {fetch(r){return new URL(r.url).href==="'+issuer+'/cdn-cgi/access/certs"?Response.json('+JSON.stringify({keys:[pub]})+'):new Response(null,{status:404})}}');
+  // Only the configured official host may return a research fixture.
+  await writeFile(tmp+'/jwks.js',`export default {fetch(request){
+    const url=new URL(request.url);
+    if(url.href===${JSON.stringify(issuer+'/cdn-cgi/access/certs')})return Response.json(${JSON.stringify({keys:[pub]})});
+    if(url.hostname==='services.arcgis.com')return Response.json({features:[{attributes:{ID:'10001'}}]});
+    if(url.hostname==='geocoding.geo.census.gov')return Response.redirect('https://example.org/unapproved');
+    return new Response(null,{status:404});
+  }}`);
   const module=(file)=>'(compatibilityDate="2026-12-01",modules=[(name="index.js",esModule=embed "'+file+'")]';
   const extras=process.env.BRRRR_SIDECARS==='1';
   const privateServices=extras?'(name="search",external=(address="127.0.0.1:18483",http=())),(name="rank",external=(address="127.0.0.1:18484",http=())),':'';
@@ -39,11 +46,23 @@ test('signed member entry point, durable reports, isolation, publication and res
   }
   try{
     await start();assert.equal((await post('portfolio',{},'')).status,403);
+    const research=await post('research',{provider:'hud',zip:'10001'});
+    assert.equal(research.status,200);
+    const observation=await research.json();
+    assert.equal(observation.facts[0].ID,'10001');
+    assert.equal(new URL(observation.source).hostname,'services.arcgis.com');
+    const redirected=await post('research',{provider:'census',address:'Synthetic QA street'});
+    assert.equal(redirected.status,502);
+    assert.match((await redirected.json()).error,/HTTP 302/);
     const data='synthetic document bytes';
-    const up=await fetch('http://127.0.0.1:'+port+'/files',{method:'POST',headers:{'Cf-Access-Jwt-Assertion':await sign('one'),Origin:'https://'+host,'Content-Type':'application/pdf'},body:data});
+    const up=await fetch('http://127.0.0.1:'+port+'/files',{method:'POST',headers:{'Cf-Access-Jwt-Assertion':await sign('one'),Origin:'https://'+host,'Content-Type':'application/pdf','X-File-Name':encodeURIComponent('QA estimate.pdf')},body:data});
     assert.equal(up.status,201,log);const file=(await up.json()).id;
     const get=async sub=>fetch('http://127.0.0.1:'+port+'/files/'+file,{headers:{'Cf-Access-Jwt-Assertion':await sign(sub)}});
     assert.equal(await(await get('one')).text(),data);assert.equal((await get('two')).status,404);
+    const library=await(await post('files/list',{})).json();
+    assert.equal(library.files[0].id,file);
+    assert.equal(library.files[0].name,'QA estimate.pdf');
+    assert.deepEqual((await(await post('files/list',{},'two')).json()).files,[]);
     const note={requestId:'n',project:'house',text:'Observe stairs',source:'visit'};
     const writes=await Promise.all([post('notes',note),post('notes',note)]);
     for(const r of writes)assert.equal(r.status,201,log);

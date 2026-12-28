@@ -16,6 +16,7 @@ export class WorkspaceStore {
       CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, request_id TEXT UNIQUE, project TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, created TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS project_events ON events(project,seq);
       CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB NOT NULL,created TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS file_labels(id TEXT PRIMARY KEY, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS embeddings(doc TEXT NOT NULL,fragment INTEGER NOT NULL,vector BLOB NOT NULL,PRIMARY KEY(doc,fragment));
       CREATE TABLE IF NOT EXISTS documents(doc TEXT PRIMARY KEY,title TEXT NOT NULL,source TEXT NOT NULL,body TEXT NOT NULL,created TEXT NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(doc UNINDEXED,fragment UNINDEXED,body);
@@ -86,8 +87,15 @@ export class WorkspaceStore {
   portfolio() {
     return this.rows('SELECT project,count(*) AS records,max(created) AS updated FROM events GROUP BY project ORDER BY updated DESC');
   }
-  saveFile(key,mime,bytes) {
+  files(before) {
+    if(before!==undefined&&(!Number.isSafeInteger(before)||before<1))throw new ToolInputError('Invalid file cursor.');
+    const rows=this.rows('SELECT f.rowid AS cursor,f.id,l.name,f.mime,length(f.bytes) AS size,f.created FROM files f LEFT JOIN file_labels l ON l.id=f.id WHERE f.rowid<? ORDER BY f.rowid DESC LIMIT 51',before??Number.MAX_SAFE_INTEGER);
+    const files=rows.slice(0,50);
+    return {files,next:rows.length>50?files[49].cursor:null};
+  }
+  saveFile(key,mime,bytes,name) {
     return this.transaction(()=>{
+      if(name)this.sql.exec('INSERT OR IGNORE INTO file_labels VALUES(?,?)',key,label(name,180));
       if(this.rows('SELECT id FROM files WHERE id=?',key).length)return {id:key};
       const used=this.rows('SELECT coalesce(sum(length(bytes)),0) AS size FROM files')[0].size;
       if(used+bytes.byteLength>16*1024*1024)throw new ApiError(413,'Workspace file limit reached.');

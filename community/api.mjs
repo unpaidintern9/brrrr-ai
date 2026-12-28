@@ -71,7 +71,10 @@ export function gateway(resolver=accessKeys) {
         if(!reader)throw new ToolInputError('Empty document.');
         for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>512*1024){await reader.cancel();throw new ApiError(413,'Maximum upload is 512 KiB.');}chunks.push(value);}
         if(!length)throw new ToolInputError('Empty document.');
-        return ws.fetch('https://internal/file',{method:'POST',headers:{'Content-Type':mime},body:new Blob(chunks)});
+        let name;
+        try{name=decodeURIComponent(req.headers.get('X-File-Name')||'');}catch{throw new ToolInputError('Invalid file name.');}
+        if(name.length>180||/[\u0000-\u001f\u007f]/.test(name))throw new ToolInputError('Invalid file name.');
+        return ws.fetch('https://internal/file',{method:'POST',headers:{'Content-Type':mime,'X-File-Name':encodeURIComponent(name)},body:new Blob(chunks)});
       }
       if(req.method==='GET'&&url.pathname==='/')return dashboard();
       if(req.method!=='POST'||(req.headers.get('Origin')!==url.origin&&!(url.pathname==='/mcp'&&!req.headers.has('Origin')))||req.headers.get('Content-Type')?.split(';')[0]!=='application/json')throw new ApiError(403,'Use a same-origin JSON request.');
@@ -143,7 +146,7 @@ export function gateway(resolver=accessKeys) {
         const first=await read('job',body);
         return reportStream(first,()=>read('job',body),req.signal);
       }
-      const operations=new Map([['portfolio','portfolio'],['history','history'],['reports','enqueue'],['reports/status','job'],['audit','audit']]);
+      const operations=new Map([['files/list','files-list'],['portfolio','portfolio'],['history','history'],['reports','enqueue'],['reports/status','job'],['audit','audit']]);
       if(!operations.has(path))throw new ApiError(404,'Unknown operation.');
       return json(await read(operations.get(path),body),path==='reports'?202:200);
       }

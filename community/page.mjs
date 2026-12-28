@@ -6,11 +6,11 @@ export function dashboard(){
  <section><h2>Project assistant</h2><form data-path="assistant"><label>Project<input name="project" required maxlength="80"></label><label>Request<textarea name="prompt" required placeholder="Find the HUD rent benchmark for ZIP 10001 and prepare a project report"></textarea></label><button>Run workflow</button></form></section>
  <section><h2>Deal analyzer</h2><details><summary>Cash purchase and refinance</summary><form data-path="tools/deal"><label>Save to project<input name="project" required></label>${Object.entries({purchasePrice:'Purchase ($)',rehabCost:'Rehab ($)',closingHoldingCost:'Closing and holding ($)',arv:'Assumed ARV ($)',ltvPct:'Refinance LTV (%)',refinanceFees:'Refinance fees ($)',annualInterestPct:'Annual rate (%)',termYears:'Term (years)',monthlyRent:'Monthly rent ($)',vacancyPct:'Vacancy (%)',monthlyOperatingExpenses:'Monthly operating expenses ($)',monthlyReserves:'Monthly reserves ($)'}).map(([key,title])=>'<label>'+title+'<input required type="number" min="0" step="any" name="'+key+'"></label>').join('')}<button>Analyze and save</button></form></details></section>
  <section><h2>Rehab planner</h2><details><summary>Plan material quantities</summary><form data-path="tools/rehab"><label>Project<input name="project" required></label>${['task','material','unit','quantity','wastePct','packSize','packPrice'].map((key,i)=>'<label>'+['Task','Material','Unit','Quantity','Waste (%)','Quantity per pack','Price per pack ($)'][i]+'<input required name="'+key+'" '+(i>=3?'type="number" min="0" step="any"':'')+'></label>').join('')}<button>Calculate and save</button></form></details></section>
- <section><h2>Document center</h2><form data-path="files"><label>Private original (up to 512 KiB)<input type="file" name="file" accept="image/jpeg,image/png,application/pdf" required></label><button>Store file</button></form></section>
+ <section><h2>Document center</h2><form data-path="files"><label>Private original (up to 512 KiB)<input type="file" name="file" accept="image/jpeg,image/png,application/pdf" required></label><button>Store file</button></form><form data-path="files/list"><button>Browse private files</button></form></section>
  <section><h2>Property visit</h2><form data-path="leads"><label>Project<input name="project" required maxlength="80"></label><label>Observation<textarea name="text" required></textarea></label><label>Source<input name="source" placeholder="Site visit or document reference" required></label><button>Save lead</button></form></section>
  <section><h2>Knowledge library</h2><form data-path="search"><label>Search Academy and private documents<input name="query" required></label><button>Find passages</button></form><form data-path="documents"><label>Document title<input name="title" required></label><label>Source reference<input name="source" required></label><label>Authorized text<textarea name="body" required></textarea></label><button>Save privately</button></form></section>
  <section><h2>Rental research</h2><form data-path="research"><label>ZIP code<input name="zip" required pattern="[0-9]{5}" inputmode="numeric"></label><button>Look up HUD benchmark</button></form></section>
- <section><h2>Portfolio</h2><form data-path="portfolio"><button>List projects</button></form><form data-path="reports"><label>Project<input name="project" required></label><button>Generate report</button></form></section></main>
+ <section><h2>Portfolio</h2><form data-path="portfolio"><button>List projects</button></form><form data-path="history"><label>Project history<input name="project" required></label><button>View activity</button></form><form data-path="reports"><label>Project<input name="project" required></label><button>Generate report</button></form></section></main>
  <pre aria-live="polite" id="output"></pre><script nonce="${nonce}">
  const output=document.querySelector('#output');
  async function call(path,body){const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;}
@@ -28,7 +28,18 @@ export function dashboard(){
  const payload=Object.fromEntries(new FormData(form)),path=form.dataset.path;
  payload.requestId=form.dataset.pendingId||crypto.randomUUID();form.dataset.pendingId=payload.requestId;
  if(path==='research')payload.provider='hud';try{output.textContent='Working…';let result;
- if(path==='files'){const r=await fetch('/files',{method:'POST',headers:{'Content-Type':payload.file.type},body:payload.file});result=await r.json();if(!r.ok)throw Error(result.error);const a=document.createElement('a');a.href='/files/'+result.id;a.textContent='Download private original';output.replaceChildren(a);return;}
+ if(path==='files'){const r=await fetch('/files',{method:'POST',headers:{'Content-Type':payload.file.type,'X-File-Name':encodeURIComponent(payload.file.name)},body:payload.file});result=await r.json();if(!r.ok)throw Error(result.error);const a=document.createElement('a');a.href='/files/'+result.id;a.textContent='Download private original';output.replaceChildren(a);return;}
+ if(path==='files/list'){
+  output.replaceChildren();const list=document.createElement('ul');output.append(list);
+  const more=document.createElement('button');more.textContent='Load more files';
+  const show=async before=>{more.disabled=true;const page=await call(path,{before});for(const file of page.files){
+    const entry=document.createElement('li'),link=document.createElement('a');
+    link.href='/files/'+file.id;link.download=file.name||'document';link.textContent=file.name||file.mime;
+    entry.append(link,' · '+Math.ceil(file.size/1024)+' KiB · '+file.created.slice(0,10));list.append(entry);
+   }if(!list.children.length)output.textContent='No private files saved.';
+   more.remove();if(page.next){output.append(more);more.disabled=false;more.onclick=()=>show(page.next).catch(error=>{more.textContent=error.message;more.disabled=false;});}};
+  await show();return;
+ }
  if(path.startsWith('tools/')){const input={};for(const f of form.elements){if(f.name&&f.name!=='project')input[f.name]=f.type==='number'?Number(f.value):f.value;}result=await call(path,{project:payload.project,requestId:payload.requestId,input:path==='tools/rehab'?{lines:[input]}:input});}
  else if(path==='assistant')result=await workflow(payload);else result=await call(path,payload);
  if(path==='reports'){while(['queued','assembling'].includes(result.status)){output.textContent=result.status;await new Promise(r=>setTimeout(r,1600));result=await call('reports/status',{requestId:payload.requestId});}}

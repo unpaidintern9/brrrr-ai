@@ -18,7 +18,7 @@ export class Workspace extends DurableObject {
         const bytes=await request.arrayBuffer();
         const digest=await crypto.subtle.digest('SHA-256',bytes);
         const key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-        return json(store.saveFile(key,request.headers.get('Content-Type'),bytes),201);
+        return json(store.saveFile(key,request.headers.get('Content-Type'),bytes,decodeURIComponent(request.headers.get('X-File-Name')||'')),201);
       }
       const body=await request.json();
       switch(new URL(request.url).pathname){
@@ -29,6 +29,7 @@ export class Workspace extends DurableObject {
         case '/append':return json(store.append(body));
         case '/history':return json(store.history(body.project,body.after));
         case '/portfolio':return json(store.portfolio());
+        case '/files-list':return json(store.files(body.before));
         case '/document':return json(store.document(body));
         case '/search':return json(store.hybrid(body.query,body.vector));
         case '/missing':return json(store.missing(body.doc));
@@ -66,7 +67,11 @@ export class ProviderLimiter extends DurableObject {
           const until=Date.now()+1000*Math.max(60,Number.isFinite(seconds)?seconds:60);
           await this.ctx.storage.transaction(async tx=>tx.put('next',Math.max(until,await tx.get('next')??0)));
         }
-        throw e;
+        const status=Number(e.status);
+        const detail=Number.isInteger(status)?'HTTP '+status:e instanceof SyntaxError?'non-JSON response':
+          ['Provider schema mismatch.','Provider response too large.','Provider returned incomplete data.'].includes(e.message)?e.message:
+          ['AbortError','TimeoutError'].includes(e.name)?'timeout':e.name==='TypeError'?'network request failed':'transport error';
+        throw new ApiError(status===429?429:502,'Public source '+input.provider+' returned '+detail+'.');
       }
     }catch(e){return failure(e);}
   }
