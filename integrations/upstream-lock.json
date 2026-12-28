@@ -1,0 +1,65 @@
+[
+  {
+    "repo": "searxng/searxng",
+    "ref": "master",
+    "commit": "34c191342322802232b0769e07c3bf5c48e22a93",
+    "license": "AGPL-3.0",
+    "archived": false
+  },
+  {
+    "repo": "unclecode/crawl4ai",
+    "ref": "v0.9.7",
+    "commit": "2bcbc0d03bbe6c5be99212f5eba4b24e98e83068",
+    "license": "Apache-2.0",
+    "archived": false
+  },
+  {
+    "repo": "docling-project/docling",
+    "ref": "v2.159.2",
+    "commit": "1e2a3945af208aed7074a92f6db3228ffa04b90e",
+    "license": "MIT",
+    "archived": false
+  },
+  {
+    "repo": "pgvector/pgvector",
+    "ref": "master",
+    "commit": "e0ad4e01eb0177d3f2506463f80a28d244bf8779",
+    "license": "NOASSERTION",
+    "archived": false
+  },
+  {
+    "repo": "RapidAI/RapidOCR",
+    "ref": "v3.10.1",
+    "commit": "b6aaed126997e958f6bd750780dd9de1e0a79bea",
+    "license": "Apache-2.0",
+    "archived": false
+  },
+  {
+    "repo": "postgis/postgis",
+    "ref": "master",
+    "commit": "f96921537b1bd3611b4f113a848745f32cc8f5a6",
+    "license": "GPL-2.0",
+    "archived": false
+  },
+  {
+    "repo": "maplibre/maplibre-gl-js",
+    "ref": "v6.23.1",
+    "commit": "4598385389ccba024dff049ff39e7925ae555e29",
+    "license": "NOASSERTION",
+    "archived": false
+  },
+  {
+    "repo": "osm-search/Nominatim",
+    "ref": "v5.3.3",
+    "commit": "879a2e00bbe73e8719b7d9c3e05c533c2f117d91",
+    "license": "GPL-3.0",
+    "archived": false
+  },
+  {
+    "repo": "valhalla/valhalla",
+    "ref": "3.9.3",
+    "commit": "5c7f918e61306521d79cc4496d40c19c5305fa4b",
+    "license": "NOASSERTION",
+    "archived": false
+  }
+]

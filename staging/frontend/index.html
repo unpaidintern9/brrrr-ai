@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f8f4">
+<title>BRRRR AI · Property workspace</title>
+<style nonce="__NONCE__">
+:root{--paper:#f7f8f4;--ink:#123c36;--muted:#516c65;--rule:#d7e1da;--accent:#116854;--mint:#e3f1e9;--white:#fff;--serif:Georgia,serif}
+*{box-sizing:border-box}
+body{height:100vh;height:100dvh;background:var(--paper);color:var(--ink);margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+button,textarea,input,select{color:inherit;font:inherit}button,select{cursor:pointer}button{border:none;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:550;padding:10px 14px;border-radius:12px;transition:background .16s}button:hover{background:#e3ece6}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}svg{display:block;flex-shrink:0}h1,h2,p{margin:0}header,.line{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{padding:16px clamp(16px,4vw,60px);border-bottom:1px solid var(--rule)}
+.brand{display:flex;align-items:center;gap:10px;letter-spacing:-.5px;font-size:20px;font-weight:750}.brand em{font-style:normal;color:var(--accent);font-weight:500}.brand svg{width:37px;height:37px}
+#new{border:1px solid #c8d6ce;font-size:14px;padding:9px 14px;border-radius:24px}
+main{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
+#intro,#thread,footer{width:min(810px,100%);margin-inline:auto;padding-inline:20px}
+#intro{text-align:center;margin-block:auto;padding-block:26px 32px}
+.art{width:228px;height:auto;margin:0 auto 14px}
+h1,h2{font-family:var(--serif);font-weight:400;line-height:1.12;letter-spacing:-.041em}
+h1{font-size:clamp(33px,5.3vw,54px)}h2{font-size:33px}
+#intro>p{color:var(--muted);font-size:16px;margin:12px auto 30px;max-width:475px}
+#suggest{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+#suggest button{display:flex;flex-direction:column;justify-content:flex-start;align-items:start;gap:5px;background:#fff;border:1px solid var(--rule);padding:18px;border-radius:18px;text-align:left;line-height:1.35}
+#suggest button:hover{border-color:#96b6a3;background:#fafffc}
+#suggest svg{color:var(--accent);margin-bottom:10px}
+#suggest small,.muted,.note{font-weight:400;font-size:14px;color:var(--muted)}
+#thread{display:flex;flex-direction:column;gap:26px;padding-block:26px;margin-block:0}
+#thread article{max-width:96%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+#thread .user{align-self:flex-end;background:var(--mint);padding:13px 18px;border-radius:20px 20px 4px 20px;max-width:88%}
+#thread img{width:min(250px,100%);border-radius:10px;max-height:240px;object-fit:contain;display:block;margin:0 0 8px}
+.who{font-size:13px;font-weight:650;color:var(--accent);display:block;margin-bottom:6px}.stamp{font-size:12px;color:var(--muted);font-weight:400;margin-left:8px}
+footer{padding-block:10px max(13px,env(safe-area-inset-bottom));flex:none}
+#composer{background:white;border:1px solid #c8d7cc;box-shadow:0 5px 18px #0a3c3110;border-radius:22px;padding:13px}
+#composer:focus-within{border-color:#639d88}
+#compose{width:100%;display:block;background:transparent;border:0;padding:3px 5px 8px;resize:none;line-height:1.45;outline:none;min-height:52px;max-height:155px;field-sizing:content}
+#compose::placeholder{color:#6d817a}
+.tools{display:flex;gap:4px;align-items:center}.tools button{padding:10px;border-radius:50%}
+select{font-size:14px;background:#eff4ef;padding:8px 5px 8px 10px;border:none;border-radius:9px}
+.primary{background:var(--accent);color:white}.primary:hover{background:#0c5042}
+#send{padding:0;width:43px;height:43px;border-radius:50%}
+#attach img{width:62px;height:54px;object-fit:cover;border-radius:10px}
+#attach{display:flex;align-items:center;gap:10px;padding-bottom:8px}
+#status{font-size:14px;color:#953e28;margin-bottom:6px;text-align:center}
+.note{text-align:center;font-size:12px;margin-top:9px}
+dialog{border:1px solid var(--rule);border-radius:23px;background:white;color:inherit;width:min(510px,96vw);max-height:94dvh;padding:23px}
+dialog::backdrop{background:#0c2d2788}dialog p{margin:10px 0 16px}dialog .line button{font-size:24px;padding:4px 13px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;min-width:0;font-size:13px;font-weight:600}
+input{font-weight:400;font-size:16px;padding:10px 9px;width:100%;background:var(--paper);border-radius:9px;border:1px solid var(--rule);margin-top:5px}
+#summary{font-size:14px;background:var(--mint);border-radius:13px;margin:16px 0;padding:13px 14px;line-height:1.8}
+#worksheet>.primary{width:100%;font-size:15px}
+#sample{font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:0 0 12px}
+@media(max-width:620px){
+header{padding:12px 16px}#intro,#thread,footer{padding-inline:15px}#intro{padding-block:16px}
+.art{width:170px;margin-bottom:10px}#intro>p{font-size:15px;margin:9px auto 19px;max-width:335px}
+#suggest{grid-template-columns:1fr;gap:8px}#suggest button{display:grid;grid-template-columns:32px 1fr;align-items:center;column-gap:10px;row-gap:2px;padding:12px 16px;border-radius:14px;font-size:15px}#suggest svg{margin:0;grid-row:span 2}#suggest small{font-size:13px}
+.note{font-size:11px}#compose{min-height:42px}#composer{padding:10px}#thread .user{max-width:94%}dialog{padding:17px}h2{font-size:29px}
+}
+@media(max-height:690px){.art{display:none}#intro{padding-block:20px}#intro>p{margin-bottom:15px}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#116854"/><path d="M8 20 20 9l12 11m-21 0v10h6V20h6v10h6V20" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="10" r="3" fill="#ffc586"/></svg><span>BRRRR <em>AI</em></span></div>
+<button id="new"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 1v14M1 8h14"/></svg>New chat</button>
+<a href="/deal">Refinance worksheet</a> <a href="/members" style="color:inherit;font-size:14px">Member list</a></header>
+<main id="scroll">
+<section id="intro">
+<svg class="art" viewBox="0 0 268 114" aria-hidden="true" fill="none">
+<circle cx="167" cy="50" r="43" fill="#ffdaa2"/>
+<path d="M6 102q24-27 67-15 61-39 112-12 36-8 75 27" fill="#dcebe1"/>
+<g stroke="#235548" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">
+<path d="M51 102V75m0 16-9-11m9 5 6-13m-6 18q21 1 12-17-7-38-17-16-19 34 5 33M222 102V62m0 26-7-7m7-1 6-9m-6 19q29 1 7-46-8-17-14 2-17 46 7 44" fill="#bad9c5" />
+<path d="M77 102V57l35-31 34 31v45z" fill="#fffdf5"/><path d="M145 102V58h48v44z" fill="#eff4eb"/>
+<path d="M124 33V15h10v21M68 61l44-40h60l31 40h-57l-34-31-35 31z" fill="#397365"/>
+<path d="M98 102V70h20v32z" fill="#efac77"/><path d="M112 85h1M96 97h24M94 102h29"/>
+<path d="M105 47h13v12h-13zM158 71h22v16h-22zM169 72v15m-10-8h20M111 47v12m-6-6h13"/>
+<path d="M65 101c-4-10 8-18 15-11 4-14 20-2 13 11m93 0c-3-10 5-19 12-13 5-5 16-2 15 13" fill="#9ec6aa"/>
+<path d="M19 102h228m-206 5h46m91 0h46M74 31q4-3 8 2 3-5 8-4m-33 8q3-3 6 1 3-4 6-3"/>
+</g></svg>
+<h1>Let’s look at a property.</h1>
+<p>Run a refinance scenario, review a contractor’s estimate or ask about a rental deal.</p>
+<div id="suggest">
+<button id="numbers"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8m-8 5h2m4 0h2m-8 5h2m4 0h2"/></svg>Run the numbers<small>See how much cash stays in.</small></button>
+<button id="rehab"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8M5 10v11h14V10m-10 11v-8h6v8"/></svg>Plan a rehab<small>Build a walkthrough checklist.</small></button>
+<button id="rent"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v17h18M6 15l5-6 4 3 6-8m-6 0h6v6"/></svg>Check the rent<small>Test rent against expenses.</small></button>
+</div>
+</section>
+<section id="thread" role="log" aria-label="Chat" hidden></section>
+</main>
+<footer>
+<p id="status" role="alert" hidden></p>
+<form id="composer">
+<div id="attach" hidden><img id="thumb" alt="Attachment preview"><button type="button" id="remove">Remove photo</button></div>
+<textarea id="compose" rows="2" maxlength="6000" aria-label="Message Qwen" placeholder="Ask about a deal or add a photo…"></textarea>
+<div class="line"><div class="tools">
+<input hidden id="file" type="file" accept="image/*">
+<button id="attachButton" type="button" title="Add photo" aria-label="Add photo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="4"/><circle cx="8" cy="9" r="2"/><path d="m3 18 5-4 4 3 5-6 5 5"/></svg></button>
+<button id="calc" type="button" title="Refinance calculator" aria-label="Refinance calculator"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8m-8 5h2m4 0h2m-8 5h2m4 0h2"/></svg></button>
+<select id="mode" aria-label="Response mode"><option value="fast">Fast</option><option value="review">Review</option></select>
+</div>
+<button class="primary" id="send" aria-label="Send" disabled><svg width="24" height="24" viewBox="0 0 24 24" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+</div>
+</form>
+<p class="note">Qwen 3.8 27B · Chat clears on reload · Verify figures and local data</p>
+</footer>
+<dialog id="modal" aria-labelledby="sheet-title">
+<div class="line"><h2 id="sheet-title">Refinance check</h2><button id="close" aria-label="Close">×</button></div>
+<p class="muted">For a cash purchase with no loan to pay off. Enter dollar amounts and your estimated loan-to-value ratio (LTV).</p>
+<form id="worksheet">
+<button type="button" id="sample">Try sample numbers</button>
+<div class="fields">
+<label>Purchase price<input name="price" type="number" step="0.01" min="1" max="1000000000" required inputmode="decimal"></label>
+<label>Rehab cost<input name="rehab" type="number" step="0.01" min="0" max="1000000000" required inputmode="decimal"></label>
+<label>Closing + holding<input name="other" type="number" step="0.01" min="0" max="1000000000" required inputmode="decimal"></label>
+<label>After-repair value<input name="arv" type="number" step="0.01" min="1" max="1000000000" required inputmode="decimal"></label>
+<label>LTV (%)<input name="ltv" type="number" step="0.01" min="0.01" max="100" required inputmode="decimal"></label>
+<label>Refinance fees<input name="fees" type="number" step="0.01" min="0" max="1000000000" required inputmode="decimal"></label>
+</div>
+<div id="summary" aria-live="polite"></div>
+<button type="submit" class="primary">Add results to chat</button>
+</form>
+</dialog>
+<script nonce="__NONCE__">
+/*CLIENT*/
+</script></body></html>

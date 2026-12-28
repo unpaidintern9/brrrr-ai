@@ -1,0 +1,38 @@
+{
+  "name": "brrrr-community-stage",
+  "main": "dist/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WORKSPACES",
+        "class_name": "Workspace"
+      },
+      {
+        "name": "PROVIDERS",
+        "class_name": "ProviderLimiter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "community-v1",
+      "new_sqlite_classes": [
+        "Workspace",
+        "ProviderLimiter"
+      ]
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "invocation_logs": false
+    }
+  },
+  "keep_vars": true,
+  "ai": {
+    "binding": "AI"
+  }
+}

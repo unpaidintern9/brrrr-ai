@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"test":"node --test *.test.mjs","build":"esbuild worker.mjs --bundle --external:cloudflare:workers --format=esm --outfile=dist/worker.mjs"},"dependencies":{"jose":"6.3.1"},"devDependencies":{"esbuild":"0.28.1","workerd":"1.20261217.1"}}

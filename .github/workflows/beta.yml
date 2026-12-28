@@ -1,0 +1,22 @@
+name: Deploy verified beta
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: protected-beta
+    runs-on: [self-hosted, brrrr-cloudflare-release]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/check-source.py
+      - name: Build, verify and deploy to the existing beta
+        working-directory: community
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run build
+          npm test
+          wrangler deploy --config wrangler.staging.jsonc --keep-vars

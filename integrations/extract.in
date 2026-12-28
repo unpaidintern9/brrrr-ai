@@ -1,0 +1,6 @@
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.19.2
+pypdf==7.4.2
+pillow==13.0.0
+numpy==1.26.4
+opencv-python==4.9.0.80
