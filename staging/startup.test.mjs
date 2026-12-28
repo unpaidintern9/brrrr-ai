@@ -57,3 +57,44 @@ test('acknowledged text survives a lost container and replays only once per conv
   assert.equal(db.prepare('SELECT count(*) AS n FROM owner_turns').get().n,12);
  }finally{db.close();}
 });
+
+test('a restored archive excludes covered turns from replay and preserves subsequent turns',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const db=new DatabaseSync(':memory:');
+ try{
+  const sql={exec(query,...args){const st=db.prepare(query);return query.startsWith('SELECT')?{toArray:()=>st.all(...args)}:st.run(...args);}};
+  const journal=new OwnerConversationJournal(sql);
+  journal.record('house','old','Record the synthetic receipt','Recorded once');
+  journal.record('house','old','Remember spruce','Spruce');
+  assert.deepEqual(journal.recover('house','fresh',2),[]);
+  assert.deepEqual(journal.recover('house','fresh',1),[{role:'user',content:'Remember spruce'},{role:'assistant',content:'Spruce'}]);
+ }finally{db.close();}
+});
+
+test('R2 commit alternates recent archives and publishes the pointer only after the bytes succeed',async()=>{
+ const objects=new Map(),updates=[];
+ const state={get:async k=>objects.has(k)?{json:async()=>JSON.parse(objects.get(k))}:null,put:async(k,v)=>{objects.set(k,v);updates.push(k);}};
+ const ctx={storage:{get:async()=>null,put:async()=>{},sql:{exec:()=>({one:()=>({seq:4})})}},container:{exec:async()=>({output:async()=>({exitCode:0,stdout:new TextEncoder().encode('test archive')})})}};
+ const instance={ctx,env:{STATE:state}};
+ const archive=()=>OpenClaw.prototype.archiveWorkspace.call(instance,true);
+ assert.equal(await archive(),'openclaw/recovery/turn-0.tgz');
+ const first=JSON.parse(objects.get('openclaw/latest.json'));
+ assert.equal(first.through,4);assert.equal(first.sha256.length,64);
+ assert.equal(await archive(),'openclaw/recovery/turn-1.tgz');
+ const retained=objects.get('openclaw/latest.json');
+ state.put=async()=>{throw Error('storage unavailable')};
+ await assert.rejects(archive(),/storage unavailable/);
+ assert.equal(objects.get('openclaw/latest.json'),retained);
+ assert.deepEqual(updates.slice(0,2),['openclaw/recovery/turn-0.tgz','openclaw/latest.json']);
+});
+
+test('an interrupted restore fails closed and can retry from the durable archive',async()=>{
+ const data=new Map([['ownerBootInProgress',true]]);let stops=0,attempts=0;
+ const container={running:true,async destroy(){this.running=false;stops++;}};
+ const instance={ctx:{container,storage:{get:k=>data.get(k),put:(k,v)=>data.set(k,v),delete:k=>data.delete(k)}},async startFresh(){attempts++;container.running=true;if(attempts===1)throw Error('invalid archive');}};
+ await assert.rejects(OpenClaw.prototype.ensureStarted.call(instance),/invalid archive/);
+ assert.equal(container.running,false);assert.equal(stops,2);
+ await OpenClaw.prototype.ensureStarted.call(instance);
+ assert.equal(container.running,true);assert.equal(data.has('ownerBootInProgress'),false);
+ await OpenClaw.prototype.ensureStarted.call(instance);assert.equal(attempts,2);
+});

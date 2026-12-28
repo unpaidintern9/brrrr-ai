@@ -9,7 +9,15 @@ export class Model extends WorkerEntrypoint {
   const u=new URL(req.url);
   if(u.pathname==='/mcp'&&req.method==='POST'&&this.env.OWNER_TOOLS)return this.env.OWNER_TOOLS.fetch(req);
   if(u.pathname==='/bia-members'&&req.method==='GET'){const object=await this.env.STATE.get(ROSTER_KEY);return object?new Response(object.body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}}):reply({error:'Member list unavailable'},404);}
-  if(u.pathname==='/restore'&&req.method==='GET'){const pointer=await this.env.STATE.get('openclaw/latest.json');if(!pointer)return reply({error:'No backup'},404);const {key}=await pointer.json();const archive=await this.env.STATE.get(key);return archive?new Response(archive.body):reply({error:'Backup missing'},404);}
+  if(u.pathname==='/restore'&&req.method==='GET'){
+   const pointer=await this.env.STATE.get('openclaw/latest.json');
+   if(!pointer)return reply({error:'No backup'},404);
+   const {key,through=0,sha256}=await pointer.json();
+   if(!/^openclaw\/(?:backups\/\d+|recovery\/turn-[01])\.tgz$/.test(key))return reply({error:'Invalid archive reference'},503);
+   const archive=await this.env.STATE.get(key);
+   if(!archive)return reply({error:'Backup missing'},503);
+   return new Response(archive.body,{headers:{'X-Archive-Through':String(through),'X-Archive-SHA256':sha256||''}});
+  }
   if(u.pathname!='/v1/chat/completions'||req.method!=='POST')return reply({error:'Unknown model route'},404);
   const input=await req.json();
   delete input.model;
@@ -30,8 +38,8 @@ export class OwnerConversationJournal {
   sql.exec('CREATE TABLE IF NOT EXISTS owner_turns(seq INTEGER PRIMARY KEY,session TEXT NOT NULL,boot TEXT NOT NULL,prompt TEXT NOT NULL,answer TEXT NOT NULL)');
   sql.exec('CREATE INDEX IF NOT EXISTS owner_turns_session ON owner_turns(session,seq)');
  }
- recover(session,boot){
-  const rows=this.sql.exec('SELECT boot,prompt,answer FROM owner_turns WHERE session=? ORDER BY seq DESC LIMIT 12',session).toArray();
+ recover(session,boot,through=0){
+  const rows=this.sql.exec('SELECT boot,prompt,answer FROM owner_turns WHERE session=? AND seq>? ORDER BY seq DESC LIMIT 12',session,through).toArray();
   if(!rows.length||rows[0].boot===boot)return [];
   const pairs=[];let available=16000;
   for(const row of rows){
@@ -60,7 +68,23 @@ export class OpenClaw extends DurableObject {
  }
  async report(phase,detail={}){this.ctx.storage.sql.exec('INSERT OR REPLACE INTO setup_status VALUES (1,?,?)',phase,JSON.stringify(detail));await this.ctx.storage.put('phase',phase);}
  async start(){
-  if(this.ctx.container.running)return;
+  if(!this.starting)this.starting=this.ensureStarted().finally(()=>{this.starting=null;});
+  return this.starting;
+ }
+ async ensureStarted(){
+  const incomplete=await this.ctx.storage.get('ownerBootInProgress');
+  if(this.ctx.container.running&&!incomplete)return;
+  if(this.ctx.container.running)await this.ctx.container.destroy();
+  await this.ctx.storage.put('ownerBootInProgress',true);
+  try{
+   await this.startFresh();
+   await this.ctx.storage.delete('ownerBootInProgress');
+  }catch(error){
+   if(this.ctx.container.running)await this.ctx.container.destroy();
+   throw error;
+  }
+ }
+ async startFresh(){
   this.rosterVersion=null;
   const snapshot=await this.ctx.storage.get('snapshot');
   const boot=async useSnapshot=>{
@@ -80,13 +104,36 @@ export class OpenClaw extends DurableObject {
    if(r.code)throw Error('OpenClaw runtime installation failed');
   }
   // R2 is the durable recovery source even when an older snapshot was selected.
-  if(await this.ctx.storage.get('backupKey')){
-   const r=await this.run(['node','-e',"const fs=require('node:fs'),cp=require('node:child_process');fetch('http://brrrr-model.internal/restore',{signal:AbortSignal.timeout(60000)}).then(async r=>{if(!r.ok)throw Error('Backup fetch '+r.status);fs.writeFileSync('/tmp/brrrr-restore.tgz',Buffer.from(await r.arrayBuffer()));cp.execFileSync('tar',['-tzf','/tmp/brrrr-restore.tgz']);fs.rmSync('/root/.openclaw',{recursive:true,force:true});cp.execFileSync('tar',['-xzf','/tmp/brrrr-restore.tgz','-C','/root']);fs.unlinkSync('/tmp/brrrr-restore.tgz')}).catch(e=>{console.error(e.message);process.exitCode=1})"]);
+  const pointer=await this.env.STATE.head('openclaw/latest.json');
+  if(!pointer&&await this.ctx.storage.get('backupKey'))throw Error('Workspace backup pointer missing');
+  let restoredThrough=0;
+  if(pointer){
+   const restore=`const fs=require('node:fs'),cp=require('node:child_process'),crypto=require('node:crypto');
+    (async()=>{
+     const r=await fetch('http://brrrr-model.internal/restore',{signal:AbortSignal.timeout(60000)});
+     if(!r.ok)throw Error('Archive unavailable');
+     const bytes=Buffer.from(await r.arrayBuffer()),sum=r.headers.get('X-Archive-SHA256');
+     if(sum&&crypto.createHash('sha256').update(bytes).digest('hex')!==sum)throw Error('Archive checksum mismatch');
+     const tmp=fs.mkdtempSync('/root/.restore-'),file=tmp+'/archive.tgz';
+     try{
+      fs.writeFileSync(file,bytes,{mode:0o600});
+      cp.execFileSync('tar',['-xzf',file,'-C',tmp]);
+      cp.execFileSync('tar',['-C',tmp,'-dzf',file],{stdio:'ignore'});
+      if(!fs.statSync(tmp+'/.openclaw').isDirectory())throw Error('Invalid workspace');
+      if(fs.existsSync('/root/.openclaw'))fs.renameSync('/root/.openclaw',tmp+'/previous');
+      try{fs.renameSync(tmp+'/.openclaw','/root/.openclaw');}
+      catch(error){if(fs.existsSync(tmp+'/previous'))fs.renameSync(tmp+'/previous','/root/.openclaw');throw error;}
+      console.log(Number(r.headers.get('X-Archive-Through'))||0);
+     }finally{fs.rmSync(tmp,{force:true,recursive:true});}
+    })().catch(()=>{process.exitCode=1;});`;
+   const r=await this.run(['node','-e',restore]);
    if(r.code)throw Error('Workspace restore failed');
+   restoredThrough=Number(r.stdout.trim())||0;
   }
+  await this.ctx.storage.put('restoredThrough',restoredThrough);
   await this.ctx.storage.put('journalBoot',crypto.randomUUID());
   await this.ctx.storage.delete('gatewayPid');
-  await this.configure();
+  await this.configureRunning();
   await this.ctx.storage.setAlarm(Date.now()+10*60*1000);
  }
  async run(argv,options={}){
@@ -103,17 +150,21 @@ export class OpenClaw extends DurableObject {
  }
  async alarm(){if(!this.ctx.container.running)return; if(this.active){await this.ctx.storage.setAlarm(Date.now()+600000);return;} try{if(await this.ctx.storage.get('gatewayToken'))await this.checkpoint(true);else await this.ctx.container.destroy();}catch(e){await this.report('backup-failed',{error:String(e)});await this.ctx.storage.setAlarm(Date.now()+60000);}}
  async recordModel(value){await this.ctx.storage.put('modelStatus',value);}
- async configure(){
-  await this.start();
+ async configure(){await this.start();return this.configureRunning();}
+ async configureRunning(){
   let token=await this.ctx.storage.get('gatewayToken');
   if(!token){token=crypto.randomUUID()+crypto.randomUUID();await this.ctx.storage.put('gatewayToken',token);}
   const config=configuration(token,!!this.env.OWNER_TOOLS);
-  const script=`const fs=require('node:fs');fs.mkdirSync('/root/.openclaw/workspace',{recursive:true});${this.env.OWNER_TOOLS?"fs.writeFileSync('/root/.openclaw/brrrr-mcp.mjs',"+JSON.stringify(ownerToolAdapter)+",{mode:0o600});":""}fs.writeFileSync('/root/.openclaw/openclaw.json',${JSON.stringify(JSON.stringify(config))},{mode:0o600});fs.writeFileSync('/root/.openclaw/workspace/AGENTS.md',${JSON.stringify(agentInstructions+"\n"+rosterGuidance+"\n")});`;
+  const encoded=JSON.stringify(config);
+  const revision=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('2026.12.15:'+encoded))),x=>x.toString(16).padStart(2,'0')).join('');
+  const script=`const fs=require('node:fs'),dir='/root/.openclaw';fs.mkdirSync(dir+'/workspace',{recursive:true});const path=dir+'/openclaw.json';const expected=${JSON.stringify(encoded)};const same=fs.existsSync(path)&&fs.readFileSync(path,'utf8')===expected;if(!same)fs.writeFileSync(path,expected,{mode:0o600});${this.env.OWNER_TOOLS?"fs.writeFileSync(dir+'/brrrr-mcp.mjs',"+JSON.stringify(ownerToolAdapter)+",{mode:0o600});":""}if(!fs.existsSync(dir+'/workspace/AGENTS.md'))fs.writeFileSync(dir+'/workspace/AGENTS.md',${JSON.stringify(agentInstructions+"\n"+rosterGuidance+"\n")});console.log(same?'unchanged':'updated');`;
   const written=await this.run(['node','-e',script]);
   if(written.code)throw Error('Configuration write failed');
+  if(written.stdout.trim()==='unchanged'&&await this.ctx.storage.get('validatedConfigRevision')===revision)return {code:0};
   const checked=await this.run(['openclaw','config','validate','--json']);
   await this.report(checked.code===0?'configured':'config-failed',checked);
   if(checked.code!==0)throw Error('Invalid OpenClaw configuration');
+  await this.ctx.storage.put('validatedConfigRevision',revision);
   return checked;
  }
  async syncRoster(){
@@ -160,23 +211,53 @@ export class OpenClaw extends DurableObject {
  }
  async saveAndStop(stop=false){
   if(this.active)throw Error('Cannot checkpoint an active turn');
-  const pid=await this.ctx.storage.get('gatewayPid');
-  if(pid){
-   const r=await this.run(['sh','-c',`kill -TERM ${Number(pid)} 2>/dev/null || true; for n in $(seq 1 30); do kill -0 ${Number(pid)} 2>/dev/null || exit 0; sleep 1; done; exit 1`]);
-   if(r.code)throw Error('Gateway did not stop; backup postponed');
-   await this.ctx.storage.delete('gatewayPid');
-  }
-  const p=await this.ctx.container.exec(['tar','-czf','-','-C','/root','.openclaw']);
-  const archive=await p.output();
-  if(archive.exitCode!==0)throw Error('Workspace archive failed');
-  const key='openclaw/backups/'+Date.now()+'.tgz';
-  await this.env.STATE.put(key,archive.stdout,{httpMetadata:{contentType:'application/gzip'}});
-  await this.env.STATE.put('openclaw/latest.json',JSON.stringify({key,at:new Date().toISOString(),version:'2026.12.15'}));
+  const key=await this.archiveWorkspace(false);
   const snapshot=await this.ctx.container.snapshotContainer({name:'brrrr-openclaw-checkpoint'});
   await this.ctx.storage.put('snapshot',snapshot);
   await this.ctx.storage.put('backupKey',key);
   if(stop){await this.ctx.container.destroy();await this.ctx.storage.deleteAlarm();await this.report('sleeping',{backup:key});}
   return {backup:key,snapshot:true,sleeping:stop};
+ }
+ async archiveWorkspace(recent){
+  const pid=await this.ctx.storage.get('gatewayPid');
+  if(pid&&!recent){
+   const r=await this.run(['sh','-c',`kill -TERM ${Number(pid)} 2>/dev/null || true; for n in $(seq 1 30); do kill -0 ${Number(pid)} 2>/dev/null || exit 0; sleep 1; done; exit 1`]);
+   if(r.code)throw Error('Gateway did not stop; backup postponed');
+   await this.ctx.storage.delete('gatewayPid');
+  }
+  // OpenClaw's native online backup captures live SQLite state without restarting the gateway.
+  // Repack its verified state tree in the archive layout supported by the rollback release.
+  const online=`const fs=require('node:fs'),cp=require('node:child_process'),path=require('node:path');
+   const tmp=fs.mkdtempSync('/tmp/brrrr-checkpoint-');
+   const run=(args)=>JSON.parse(cp.execFileSync('openclaw',args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:4*1024*1024}));
+   try{
+    const plan=run(['backup','create','--output',tmp+'/native.tgz','--verify','--json']);
+    const state=plan.assets.find(x=>x.kind==='state'&&x.sourcePath==='/root/.openclaw');
+    if(!state||plan.assets.some(x=>x.sourcePath!=='/root/.openclaw'&&!x.sourcePath.startsWith('/root/.openclaw/')))throw Error('Unexpected external state');
+    if(!plan.verified)throw Error('Backup verification failed');
+    const tree=path.resolve(tmp+'/restore',state.archivePath);
+    if(!tree.startsWith(tmp+'/restore/')||path.basename(tree)!=='.openclaw')throw Error('Invalid state tree');
+    fs.mkdirSync(tmp+'/restore');
+    cp.execFileSync('tar',['-C',tmp+'/restore','-xzf',plan.archivePath,'--',state.archivePath],{stdio:'ignore'});
+    cp.execFileSync('tar',['-C',tmp+'/restore','-dzf',plan.archivePath,'--',state.archivePath],{stdio:'ignore'});
+    cp.execFileSync('tar',['-czf','-','-C',path.dirname(tree),'.openclaw'],{stdio:['ignore',1,'pipe']});
+   }finally{fs.rmSync(tmp,{recursive:true,force:true});}`;
+  const p=await this.ctx.container.exec(recent?['node','-e',online]:['tar','-czf','-','-C','/root','.openclaw'],{env:{HOME:'/root',NODE_OPTIONS:'--max-old-space-size=3072'}});
+  const archive=await p.output();
+  if(archive.exitCode!==0)throw Error('Workspace archive failed');
+  let key='openclaw/backups/'+Date.now()+'.tgz';
+  if(recent){
+   const current=await this.env.STATE.get('openclaw/latest.json');
+   const prior=current?(await current.json()).key:null;
+   key='openclaw/recovery/turn-'+(prior==='openclaw/recovery/turn-0.tgz'?1:0)+'.tgz';
+  }
+  const digest=await crypto.subtle.digest('SHA-256',archive.stdout);
+  const sha256=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+  const through=this.ctx.storage.sql.exec('SELECT coalesce(max(seq),0) AS seq FROM owner_turns').one().seq;
+  await this.env.STATE.put(key,archive.stdout,{sha256:digest,httpMetadata:{contentType:'application/gzip'}});
+  await this.env.STATE.put('openclaw/latest.json',JSON.stringify({key,through,sha256,at:new Date().toISOString(),version:'2026.12.15'}));
+  await this.ctx.storage.put('backupKey',key);
+  return key;
  }
  async chat(req){
   if(this.checkpointing)await this.checkpointing;
@@ -186,22 +267,28 @@ export class OpenClaw extends DurableObject {
   try{
    const cold=!this.ctx.container.running, began=Date.now();
    await this.launch();
-   console.log(JSON.stringify({operation:'gateway.ready',cold,elapsedMs:Date.now()-began}));
+   const readyMs=Date.now()-began;
+   console.log(JSON.stringify({operation:'gateway.ready',cold,elapsedMs:readyMs}));
    const input=await req.json();
    const boot=await this.ctx.storage.get('journalBoot')??'existing-container';
-   const recovered=this.journal.recover(input.session,boot);
+   const recovered=this.journal.recover(input.session,boot,await this.ctx.storage.get('restoredThrough')??0);
    await this.ctx.storage.put('lastChatStatus',{status:'started',at:new Date().toISOString()});
    const token=await this.ctx.storage.get('gatewayToken');
    const response=await this.ctx.container.getTcpPort(18789).fetch('http://container/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({model:'openclaw/default',user:'conv:'+input.session,messages:[{role:'system',content:rosterGuidance+'\n'+(input.mode==='review'?'Review the assumptions and uncertainties carefully.':'Answer concisely unless the task needs more detail.')},...recovered,...input.messages],stream:false})});
    const body=await response.text();
+   const generationMs=Date.now()-began-readyMs;
+   let archiveMs=0;
    if(response.ok){
     const parsed=JSON.parse(body),out=parsed.result??parsed;
     const answer=out.choices?.[0]?.message?.content??out.response;
     if(typeof answer==='string'&&answer.trim()){
      this.ctx.storage.transactionSync(()=>this.journal.record(input.session,boot,input.messages.at(-1).content,answer));
+     const archiveStart=Date.now();
+     await this.archiveWorkspace(true);
+     archiveMs=Date.now()-archiveStart;
     }
    }
-   await this.ctx.storage.put('lastChatStatus',{status:response.status,at:new Date().toISOString()});
+   await this.ctx.storage.put('lastChatStatus',{status:response.status,at:new Date().toISOString(),cold,readyMs,generationMs,archiveMs});
    return new Response(body,{status:response.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
   }finally{this.active=false;await this.ctx.storage.setAlarm(Date.now()+10*60*1000);}
  }
