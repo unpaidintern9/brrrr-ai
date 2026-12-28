@@ -1,6 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import {configuration,agentInstructions} from './config.mjs';
 import {ROSTER_KEY,rosterGuidance,syncProgram} from './roster.mjs';
+const CONTAINER_IDLE_TIMEOUT_MS=60*60*1000;
 const MODEL='@cf/qwen/qwen3.8-27b';
 const reply=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no-store'}});
 export class Model extends WorkerEntrypoint {
@@ -22,7 +23,13 @@ export class Model extends WorkerEntrypoint {
  }
 }
 export class OpenClaw extends DurableObject {
- constructor(ctx,env){super(ctx,env);this.busy=null;this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS setup_status (id INTEGER PRIMARY KEY, phase TEXT, detail TEXT)');}
+ constructor(ctx,env){
+  super(ctx,env);
+  this.busy=null;
+  this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS setup_status (id INTEGER PRIMARY KEY, phase TEXT, detail TEXT)');
+  // Cloudflare resets the inactivity timeout when the Durable Object is reconstructed.
+  if(ctx.container?.running)ctx.blockConcurrencyWhile(()=>ctx.container.setInactivityTimeout(CONTAINER_IDLE_TIMEOUT_MS));
+ }
  async report(phase,detail={}){this.ctx.storage.sql.exec('INSERT OR REPLACE INTO setup_status VALUES (1,?,?)',phase,JSON.stringify(detail));await this.ctx.storage.put('phase',phase);}
  async start(){
   if(this.ctx.container.running)return;
@@ -30,7 +37,7 @@ export class OpenClaw extends DurableObject {
   const snapshot=await this.ctx.storage.get('snapshot');
   const boot=async useSnapshot=>{
    this.ctx.container.start({...(useSnapshot?{containerSnapshot:snapshot}:{image:'cloudflare/debian-trixie'}),instance:'standard-1',enableInternet:true,entrypoint:['sleep','infinity']});
-   await this.ctx.container.setInactivityTimeout(60*60*1000);
+   await this.ctx.container.setInactivityTimeout(CONTAINER_IDLE_TIMEOUT_MS);
    await this.ctx.container.interceptOutboundHttp('brrrr-model.internal',this.ctx.exports.Model({props:{}}));
    return this.run(['sh','-c','command -v openclaw']);
   };
